@@ -1,0 +1,19 @@
+# ADS binary datasets & temporary files
+*.ds
+*_data/
+*.atf
+*.log
+*.raw
+err.txt
+out.txt
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

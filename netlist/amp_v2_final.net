@@ -1,0 +1,50 @@
+Options ResourceUsage=yes UseNutmegFormat=no EnableOptim=no TopDesignName="amp_v2_final" Temp=16.85
+#uselib "RfTransistorLibrary" , "pb_phl_BFG505_19921213"
+
+model MSub1 MSUB H=1 mm Er=4.4 Mur=1 Cond=5.8e7 Hu=1.0e+33 mm T=0.035 mm TanD=0.02 Rough=0 mm
+
+V_Source:VCC vcc 0 Type="V_DC" Vdc=8 V SaveCurrent=yes
+C:Cbp1 vcc 0 C=100 pF
+
+; Input matching (1mm FR4 microstrip)
+Port:Term1 p1 0 Num=1 Z=50 Ohm Noise=yes
+MLIN:TL_in p1 n_in1 Subst="MSub1" W=1.9 mm L=12.057 mm
+MLOC:ST_in n_in1 Subst="MSub1" W=1.0 mm L=4.162 mm
+C:Cin n_in1 vb1 C=100 pF
+
+; Stage 1: Q1 biased at ~7.2mA, Vce~5.8V (VSWR1 < 1.85 natively, low NF)
+pb_phl_BFG505_19921213:Q1 vc1 vb1 0 0
+R:Rc1 vcc vcr1 R=300 Ohm
+C:Cbp_c1 vcr1 0 C=100 pF
+L:RFC1 vcr1 vc1 L=100 nH
+R:Rb1 vcr1 vb1 R=110 kOhm
+
+; Interstage: 2nd-order High-Pass Gain Equalizer (Chp || Rhp in series + Ceq-Req-Leq in shunt)
+C:Cinter vc1 n_mid0 C=100 pF
+MLIN:TL_m1 n_mid0 n_eqin Subst="MSub1" W=1.9 mm L=10.151 mm
+C:Chp n_eqin n_mid1 C=1.000 pF
+R:Rhp n_eqin n_mid1 R=383.7 Ohm
+C:Ceq n_mid1 n_eq0 C=100 pF
+R:Req n_eq0 n_eq1 R=5.00 Ohm
+L:Leq n_eq1 0 L=2.175 nH
+MLIN:TL_m2 n_mid1 vb2 Subst="MSub1" W=1.9 mm L=5.258 mm
+
+; Stage 2: Q2 biased at ~10.4mA, Vce~5.9V + shunt RL feedback
+pb_phl_BFG505_19921213:Q2 vc2 vb2 0 0
+R:Rc2 vcc vcr2 R=200 Ohm
+C:Cbp_c2 vcr2 0 C=100 pF
+L:RFC2 vcr2 vc2 L=100 nH
+R:Rb2 vcr2 vb2 R=75 kOhm
+C:Cf2 vb2 n_fb2a C=100 pF
+R:Rf2 n_fb2a n_fb2b R=556.2 Ohm
+L:Lf2 n_fb2b vc2 L=5.406 nH
+
+; Output matching (1mm FR4 microstrip)
+C:Cout vc2 n_out1 C=100 pF
+MLOC:ST_out n_out1 Subst="MSub1" W=1.0 mm L=4.605 mm
+MLIN:TL_out n_out1 p2 Subst="MSub1" W=1.9 mm L=9.243 mm
+Port:Term2 p2 0 Num=2 Z=50 Ohm Noise=yes
+
+DC:DC1
+SweepPlan:SP1_stim Start=1 GHz Stop=3 GHz Step=0.05 GHz
+S_Param:SP1 SweepVar="freq" SweepPlan="SP1_stim" CalcS=yes CalcNoise=yes

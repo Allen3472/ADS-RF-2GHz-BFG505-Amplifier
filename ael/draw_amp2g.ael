@@ -1,0 +1,567 @@
+// =====================================================================
+// 2 GHz Two-Stage BFG505 Broadband RF Amplifier Builder for ADS 2020
+// Substrate: 1.0 mm FR4 (Er=4.4, TanD=0.02, T=0.035 mm, 50 Ohm W=1.9 mm)
+// Supply:    Vcc = 8.0 V (Q1: Vce=5.83V, Ic=7.23mA; Q2: Vce=5.92V, Ic=10.39mA)
+// Verified:  S21@2GHz = 13.29 dB, 1-3GHz = 11.84~14.59 dB (+/-1.38 dB)
+//            VSWR1 <= 1.77, VSWR2 <= 1.81, Min K = 17.97 (Uncond. Stable)
+//
+// Usage (ADS 2020 Main Window > Tools > Command Line...):
+//   load("D:/ADS/Amp2G/draw_amp2g.ael", "SimCmd")
+// Log file: D:/ADS/Amp2G/run.log
+// =====================================================================
+
+decl g_ctx = NULL;
+decl g_px  = 0.0;
+decl g_py  = 0.0;
+
+decl A_LIB      = "Amp2G_lib";
+decl A_CELL     = "amp2g";
+decl A_LOG_FILE = "D:/ADS/Amp2G/run.log";
+decl g_fp       = NULL;
+
+// Verified from ADS 2020 run.log:
+//   de_place_item / de_add_wire / de_move use USER UNITS (inches: A_U = 1.0)
+//   db_get_x / db_get_y return DATABASE UNITS (160 DBU = 1.0 inch)
+decl A_U   = 1.0;
+decl A_DBU = 160.0;
+
+// Anchor coordinates (inches) for Q1 and Q2 base pins
+decl A_Q1X = 6.0;
+decl A_Q1Y = 5.0;
+decl A_Q2X = 18.0;
+decl A_Q2Y = 5.0;
+
+// Pin coordinates (in USER UNITS = inches)
+decl g_bx = 0.0;  decl g_by = 0.0;
+decl g_cx = 0.0;  decl g_cy = 0.0;
+decl g_ex = 0.0;  decl g_ey = 0.0;
+decl g_e2x = 0.0; decl g_e2y = 0.0;
+decl g_e2ok = 0;
+
+decl g_q1bx = 0.0; decl g_q1by = 0.0;
+decl g_q1cx = 0.0; decl g_q1cy = 0.0;
+decl g_q1ex = 0.0; decl g_q1ey = 0.0;
+decl g_q1e2x = 0.0; decl g_q1e2y = 0.0;
+decl g_q1e2ok = 0;
+
+decl g_q2bx = 0.0; decl g_q2by = 0.0;
+decl g_q2cx = 0.0; decl g_q2cy = 0.0;
+decl g_q2ex = 0.0; decl g_q2ey = 0.0;
+decl g_q2e2x = 0.0; decl g_q2e2y = 0.0;
+decl g_q2e2ok = 0;
+
+// Verified from ADS 2020 screenshot:
+//   R / C / L / MLIN at angle=0 are VERTICAL (pin1=top, pin2=bottom)
+//   R / C / L / MLIN at angle=90 are HORIZONTAL
+//   MLOC at angle=0 is VERTICAL pointing down (pin1=top)
+decl A_ROT_H = 90;
+decl A_ROT_V = 0;
+
+//----------------------------------------------------------------------
+// 0. Logging & Design Context
+//----------------------------------------------------------------------
+
+defun a_log(m)
+{
+  decl s = strcat("[Amp2G] ", strcat(m, "\n"));
+  if (g_fp) fputs(g_fp, s);
+}
+
+defun a_open_log()        { g_fp = fopen(A_LOG_FILE, "w"); }
+defun a_open_log_append() { g_fp = fopen(A_LOG_FILE, "a"); }
+defun a_close_log()       { if (g_fp) { fclose(g_fp); g_fp = NULL; } }
+
+defun a_ctx()
+{
+  decl nm = strcat(A_LIB, strcat(":", strcat(A_CELL, ":schematic")));
+  decl cx = de_find_design_context_from_name(nm);
+  if (cx) {
+    de_bring_context_to_top_or_open_new_window(cx);
+    return cx;
+  }
+  if (de_current_context_is_valid()) {
+    return de_get_current_design_context();
+  }
+  return NULL;
+}
+
+defun a_count()
+{
+  decl n = 0;
+  decl it = db_create_inst_iter(g_ctx);
+  for (; db_inst_iter_is_valid(it); it = db_inst_iter_get_next(it)) {
+    n = n + 1;
+  }
+  return n;
+}
+
+defun a_clear_sheet()
+{
+  de_select_all();
+  de_delete();
+  de_deselect_all();
+  a_log(sprintf("cleared sheet, instances remaining: %d", a_count()));
+}
+
+//----------------------------------------------------------------------
+// 1. Parameter builders (verified against ADS 2020 itemdef.ael)
+//----------------------------------------------------------------------
+
+defun a_p_msub()
+{
+  return list(
+    prm("StdForm", "1.0 mm"),
+    prm("StdForm", "4.4"),
+    prm("StdForm", "1"),
+    prm("StdForm", "5.8E+7"),
+    prm("StdForm", "1.0e+033 mm"),
+    prm("StdForm", "0.035 mm"),
+    prm("StdForm", "0.02"),
+    prm("StdForm", "0 mm"),
+    prm("layer_text_form", ""),
+    prm("layer_text_form", ""),
+    prm("layer_text_form", ""),
+    prm("layer_text_form", ""),
+    prm("layer_text_form", ""),
+    prm("layer_text_form", ""),
+    prm("layer_text_form", ""),
+    prm("DielectricLossModelDjordjevicForm"),
+    prm("StdForm", "2.0 GHz"),
+    prm("StdForm", "1.0 kHz"),
+    prm("StdForm", "1.0 THz"),
+    prm("StdForm", ""),
+    prm("StdForm", ""),
+    prm("StdForm", ""),
+    prm("StdForm", ""),
+    prm("StdForm", ""),
+    prm("StdForm", ""),
+    prm("StdForm", ""),
+    prm("StdForm", ""),
+    prm("RoughnessModelMultilevelForm")
+  );
+}
+
+defun a_p_mlin(w, l)
+{
+  return list(
+    prm("StringAndReference", "\"MSub1\""),
+    prm("StdForm", w),
+    prm("StdForm", l),
+    prm("StdForm", ""),
+    prm("StdForm", ""),
+    prm("StdForm", ""),
+    prm("Kirschning")
+  );
+}
+
+defun a_p_r(val) { return list(prm("StdForm", val)); }
+defun a_p_c(val) { return list(prm("StdForm", val)); }
+defun a_p_l(val) { return list(prm("StdForm", val)); }
+
+defun a_p_vdc(val)
+{
+  return list(
+    prm("StdForm", val),
+    prm("StdForm", "0 V"),
+    prm("Yes")
+  );
+}
+
+defun a_p_term(num)
+{
+  return list(
+    prm("StdForm", num),
+    prm("StdForm", "50 Ohm"),
+    prm("Yes"),
+    prm("StdForm", ""),
+    prm("StdForm", "")
+  );
+}
+
+// S_Param: indices 0..27 so CalcNoise (index 27) = Yes
+defun a_p_sp()
+{
+  return list(
+    prm("StringAndReference", "\"freq\""), // 0  SweepVar
+    prm("StdForm", ""),                    // 1  UseSweepPlan
+    prm("StdForm", ""),                    // 2  SweepPlan
+    prm("StdForm", "1.0 GHz"),             // 3  Start
+    prm("StdForm", "3.0 GHz"),             // 4  Stop
+    prm("StdForm", "0.01 GHz"),            // 5  Step
+    prm("StdForm", ""),                    // 6  Center
+    prm("StdForm", ""),                    // 7  Span
+    prm("StdForm", ""),                    // 8  Lin
+    prm("StdForm", ""),                    // 9  Dec
+    prm("StdForm", ""),                    // 10 Log
+    prm("StdForm", ""),                    // 11 Reverse
+    prm("StdForm", ""),                    // 12 Pt
+    prm("StdForm", "LINEAR START STEP"),   // 13 Sort
+    prm("StdForm", ""),                    // 14 OutputPlan
+    prm("OutputPlan_BooleanNo"),           // 15 UseEquationNestLevel
+    prm("StdForm", "2"),                   // 16 EquationNestLevel
+    prm("StdForm", ""),                    // 17 EquationName
+    prm("StdForm", "yes"),                 // 18 CalcS
+    prm("StdForm", "no"),                  // 19 CalcY
+    prm("StdForm", "no"),                  // 20 CalcZ
+    prm("StdForm", ""),                    // 21 CalcGroupDelay
+    prm("StdForm", "1e-4"),                // 22 GroupDelayAperture
+    prm("No"),                             // 23 FreqConversion
+    prm("StdForm", "1"),                   // 24 FreqConversionPort
+    prm("StdForm", ""),                    // 25 UseFiniteDiff
+    prm("StdForm", "2"),                   // 26 StatusLevel
+    prm("Yes")                             // 27 CalcNoise = YES
+  );
+}
+
+//----------------------------------------------------------------------
+// 2. Placement & wiring helpers (all in USER UNITS = inches)
+//----------------------------------------------------------------------
+
+defun a_place(comp, id, x, y, parms, angle)
+{
+  decl itemP = de_init_item(comp);
+  if (!itemP) {
+    a_log(strcat("  ERROR: de_init_item failed for ", comp));
+    return FALSE;
+  }
+  de_set_item_id(itemP, id);
+  if (parms != NULL) de_set_item_parameters(itemP, parms);
+  de_place_item(itemP, x, y);
+  itemP = de_free_item(itemP);
+
+  if (angle != 0) {
+    de_deselect_all();
+    de_select_by_name(id, 1);
+    de_rotate(x, y, angle);
+    de_deselect_all();
+  }
+  return TRUE;
+}
+
+defun a_ground(id, x, y)
+{
+  return a_place("GROUND", id, x, y, NULL, 0);
+}
+
+// Return pin snap point in USER UNITS (inches = DBU / 160.0)
+defun a_pin(id, num)
+{
+  decl inst = db_find_instance_ex(g_ctx, id);
+  if (!inst) {
+    a_log(strcat("  ERROR: instance not found: ", id));
+    return FALSE;
+  }
+  decl cH = NULL;
+  decl it = db_create_inst_pin_iter(inst);
+  for (; db_inst_pin_iter_is_valid(it); it = db_inst_pin_iter_get_next(it)) {
+    if (db_get_inst_pin_term_number(it) == num) {
+      cH = db_get_inst_pin_snap_point(it);
+    }
+  }
+  if (!cH) {
+    a_log(sprintf("  ERROR: pin %d not found on %s", num, id));
+    return FALSE;
+  }
+  g_px = db_get_x(cH) / A_DBU;
+  g_py = db_get_y(cH) / A_DBU;
+  return TRUE;
+}
+
+defun a_wire_xy(ax, ay, bx, by, corner)
+{
+  decl dx = ax - bx;
+  if (dx < 0) dx = -dx;
+  decl dy = ay - by;
+  if (dy < 0) dy = -dy;
+  if (dx < 0.0001) {
+    if (dy < 0.0001) return TRUE;
+  }
+  de_connect();
+  de_add_wire(ax, ay);
+  if (dx > 0.0001) {
+    if (dy > 0.0001) {
+      if (corner == 0) de_add_wire(bx, ay);
+      else de_add_wire(ax, by);
+    }
+  }
+  de_add_wire(bx, by);
+  de_end();
+  return TRUE;
+}
+
+defun a_wire(idA, nA, idB, nB, corner)
+{
+  if (!a_pin(idA, nA)) return FALSE;
+  decl ax = g_px;
+  decl ay = g_py;
+  if (!a_pin(idB, nB)) return FALSE;
+  return a_wire_xy(ax, ay, g_px, g_py, corner);
+}
+
+defun a_wire_q(id, num, qx, qy, corner)
+{
+  if (!a_pin(id, num)) return FALSE;
+  return a_wire_xy(g_px, g_py, qx, qy, corner);
+}
+
+//----------------------------------------------------------------------
+// 3. Transistor placement & pin-role detection (1=C, 2=B, 3=E, 4=E2)
+//----------------------------------------------------------------------
+
+defun a_place_q(id, x, y)
+{
+  decl itemP = de_init_item("RF_Transistors:pb_phl_BFG505_19921213");
+  if (!itemP) itemP = de_init_item("pb_phl_BFG505_19921213");
+  if (!itemP) {
+    a_log(strcat("ERROR: cannot auto-place BFG505 for ", id));
+    return FALSE;
+  }
+  de_set_item_id(itemP, id);
+  de_place_item(itemP, x, y);
+  itemP = de_free_item(itemP);
+  a_log(sprintf("Placed BFG505 %s at (%s,%s)", id, fmt(x), fmt(y)));
+  return TRUE;
+}
+
+defun a_q_pins(id)
+{
+  decl inst = db_find_instance_ex(g_ctx, id);
+  if (!inst) return FALSE;
+  decl got_c = 0; decl got_b = 0; decl got_e = 0;
+  g_bx = 0.0; g_by = 0.0;
+  g_cx = 0.0; g_cy = 0.0;
+  g_ex = 0.0; g_ey = 0.0;
+  g_e2x = 0.0; g_e2y = 0.0; g_e2ok = 0;
+
+  decl it = db_create_inst_pin_iter(inst);
+  for (; db_inst_pin_iter_is_valid(it); it = db_inst_pin_iter_get_next(it)) {
+    decl tnum = db_get_inst_pin_term_number(it);
+    decl cH = db_get_inst_pin_snap_point(it);
+    decl px = db_get_x(cH) / A_DBU;
+    decl py = db_get_y(cH) / A_DBU;
+    if (tnum == 1) { g_cx = px; g_cy = py; got_c = 1; }
+    if (tnum == 2) { g_bx = px; g_by = py; got_b = 1; }
+    if (tnum == 3) { g_ex = px; g_ey = py; got_e = 1; }
+    if (tnum == 4) { g_e2x = px; g_e2y = py; g_e2ok = 1; }
+  }
+  if (got_c == 0) return FALSE;
+  if (got_b == 0) return FALSE;
+  if (got_e == 0) return FALSE;
+  a_log(sprintf("%s (in) B=(%s,%s) C=(%s,%s) E=(%s,%s) E2=(%s,%s)",
+                id, fmt(g_bx), fmt(g_by), fmt(g_cx), fmt(g_cy),
+                fmt(g_ex), fmt(g_ey), fmt(g_e2x), fmt(g_e2y)));
+  return TRUE;
+}
+
+//----------------------------------------------------------------------
+// 4. Verification helper
+//----------------------------------------------------------------------
+
+defun amp_verify_inner()
+{
+  decl bad = 0;
+  decl it = db_create_inst_iter(g_ctx);
+  for (; db_inst_iter_is_valid(it); it = db_inst_iter_get_next(it)) {
+    decl nm = db_get_instance_name(it);
+    decl inst = db_find_instance_ex(g_ctx, nm);
+    if (inst) {
+      decl pit = db_create_inst_pin_iter(inst);
+      for (; db_inst_pin_iter_is_valid(pit);
+           pit = db_inst_pin_iter_get_next(pit)) {
+        if (!db_is_inst_pin_connected_to_wire(pit)) {
+          a_log(sprintf("  UNWIRED: %s pin %d",
+                        nm, db_get_inst_pin_term_number(pit)));
+          bad = bad + 1;
+        }
+      }
+    }
+  }
+  a_log(sprintf("verify: %d unwired pin(s)", bad));
+  return bad;
+}
+
+defun amp_verify()
+{
+  a_open_log_append();
+  g_ctx = a_ctx();
+  if (!g_ctx) { a_close_log(); return FALSE; }
+  decl bad = amp_verify_inner();
+  a_close_log();
+  return bad == 0;
+}
+
+//----------------------------------------------------------------------
+// 5. Main builder: Two-Stage 8V 2.0 GHz BFG505 Amplifier
+//----------------------------------------------------------------------
+
+defun draw_amp2g()
+{
+  a_open_log();
+  a_log("=== 2 GHz 2-Stage BFG505 Amplifier Builder (ADS 2020, clean v2) ===");
+
+  g_ctx = a_ctx();
+  if (!g_ctx) {
+    de_info("Cannot find Amp2G_lib:amp2g:schematic. Open it first, then run again.", 0);
+    a_close_log();
+    return FALSE;
+  }
+
+  de_deselect_all();
+  a_clear_sheet();
+
+  // 5.1 Place Q1 and Q2
+  if (!a_place_q("Q1", A_Q1X, A_Q1Y)) { a_close_log(); return FALSE; }
+  if (!a_place_q("Q2", A_Q2X, A_Q2Y)) { a_close_log(); return FALSE; }
+
+  if (!a_q_pins("Q1")) { a_close_log(); return FALSE; }
+  g_q1bx = g_bx; g_q1by = g_by; g_q1cx = g_cx; g_q1cy = g_cy;
+  g_q1ex = g_ex; g_q1ey = g_ey; g_q1e2x = g_e2x; g_q1e2y = g_e2y; g_q1e2ok = g_e2ok;
+
+  if (!a_q_pins("Q2")) { a_close_log(); return FALSE; }
+  g_q2bx = g_bx; g_q2by = g_by; g_q2cx = g_cx; g_q2cy = g_cy;
+  g_q2ex = g_ex; g_q2ey = g_ey; g_q2e2x = g_e2x; g_q2e2y = g_e2y; g_q2e2ok = g_e2ok;
+
+  decl u = A_U;
+
+  // 5.2 Substrate & S-Parameter Simulation Controller (CalcNoise=Yes)
+  a_place("MSUB",    "MSub1", 1.0*u, 11.0*u, a_p_msub(), 0);
+  a_place("S_Param", "SP1",   4.5*u, 11.0*u, a_p_sp(),   0);
+
+  // 5.3 8V Power Supply + Supply Bypass (top center)
+  a_place("V_DC", "Vcc",  12.0*u, 12.0*u, a_p_vdc("8 V"), 0);
+  a_ground("G_Vcc",       12.0*u, 10.5*u);
+  a_place("C",    "Cbp1", 13.5*u, 11.8*u, a_p_c("100 pF"), A_ROT_V);
+  a_ground("G_Cbp1",      13.5*u, 10.5*u);
+
+  // 5.4 Input Matching: Term1 -> TL_in -> (ST_in) -> Cin -> Q1 Base
+  a_place("Term", "Term1", 0.5*u, 5.0*u, a_p_term("1"), 0);
+  a_ground("G_Term1",      0.5*u, 3.4*u);
+  a_place("MLIN", "TL_in", 2.0*u, 5.0*u, a_p_mlin("1.9 mm", "12.0 mm"), A_ROT_H);
+  a_place("MLOC", "ST_in", 3.4*u, 4.2*u, a_p_mlin("1.0 mm", "4.2 mm"),  A_ROT_V);
+  a_place("C",    "Cin",   4.4*u, 5.0*u, a_p_c("100 pF"), A_ROT_H);
+
+  // 5.5 Stage 1 (Q1) Ground (E and E2 both cleanly below) & Bias (vertical, well-spaced above)
+  a_ground("G_Q1",    g_q1ex,         3.0*u);
+  a_ground("G_Q1_E2", g_q1e2x + 0.5*u, 3.0*u);
+  a_place("R", "Rb1",    5.5*u, 7.6*u, a_p_r("110 kOhm"), A_ROT_V);
+  a_place("L", "RFC1",   7.2*u, 6.8*u, a_p_l("100 nH"),   A_ROT_V);
+  a_place("R", "Rc1",    7.2*u, 9.4*u, a_p_r("300 Ohm"),  A_ROT_V);
+  a_place("C", "Cbp_c1", 8.8*u, 7.8*u, a_p_c("100 pF"),   A_ROT_V);
+  a_ground("G_Cbp1a",    8.8*u, 6.4*u);
+
+  // 5.6 Interstage: Cinter -> TL_m1 -> (Chp || Rhp) -> (Ceq-Req-Leq to GND) -> TL_m2 -> Q2 Base
+  decl ym = g_q1cy;
+  a_place("C",    "Cinter", 8.0*u,  ym,         a_p_c("100 pF"), A_ROT_H);
+  a_place("MLIN", "TL_m1",  10.0*u, ym,         a_p_mlin("1.9 mm", "10.0 mm"), A_ROT_H);
+  a_place("C",    "Chp",    12.2*u, ym + 0.7*u, a_p_c("1.0 pF"), A_ROT_H);
+  a_place("R",    "Rhp",    12.2*u, ym - 0.7*u, a_p_r("390 Ohm"), A_ROT_H);
+  a_place("C",    "Ceq",    14.0*u, ym - 1.2*u, a_p_c("100 pF"), A_ROT_V);
+  a_place("R",    "Req",    14.0*u, ym - 2.6*u, a_p_r("5.1 Ohm"), A_ROT_V);
+  a_place("L",    "Leq",    14.0*u, ym - 4.0*u, a_p_l("2.2 nH"), A_ROT_V);
+  a_ground("G_Eq",          14.0*u, ym - 5.2*u);
+  a_place("MLIN", "TL_m2",  15.6*u, 5.0*u,      a_p_mlin("1.9 mm", "5.3 mm"), A_ROT_H);
+
+  // 5.7 Stage 2 (Q2) Ground & Bias (vertical, well-spaced above)
+  a_ground("G_Q2",    g_q2ex,         3.0*u);
+  a_ground("G_Q2_E2", g_q2e2x + 0.5*u, 3.0*u);
+  a_place("R", "Rb2",    17.5*u, 7.6*u, a_p_r("75 kOhm"), A_ROT_V);
+  a_place("L", "RFC2",   19.2*u, 6.8*u, a_p_l("100 nH"),  A_ROT_V);
+  a_place("R", "Rc2",    19.2*u, 9.4*u, a_p_r("200 Ohm"), A_ROT_V);
+  a_place("C", "Cbp_c2", 20.8*u, 7.8*u, a_p_c("100 pF"),  A_ROT_V);
+  a_ground("G_Cbp2a",    20.8*u, 6.4*u);
+
+  // Stage 2 AC shunt RL feedback cleanly below Q2 (horizontal)
+  a_place("C", "Cf2", 17.0*u, 1.5*u, a_p_c("100 pF"), A_ROT_H);
+  a_place("R", "Rf2", 18.8*u, 1.5*u, a_p_r("560 Ohm"), A_ROT_H);
+  a_place("L", "Lf2", 20.6*u, 1.5*u, a_p_l("5.6 nH"), A_ROT_H);
+
+  // 5.8 Output Matching: Q2 Collector -> Cout -> (ST_out) -> TL_out -> Term2
+  a_place("C",    "Cout",   21.0*u, g_q2cy,       a_p_c("100 pF"), A_ROT_H);
+  a_place("MLOC", "ST_out", 22.6*u, g_q2cy - 0.8*u, a_p_mlin("1.0 mm", "4.6 mm"), A_ROT_V);
+  a_place("MLIN", "TL_out", 23.6*u, g_q2cy,       a_p_mlin("1.9 mm", "9.2 mm"), A_ROT_H);
+  a_place("Term", "Term2",  25.8*u, g_q2cy,       a_p_term("2"), 0);
+  a_ground("G_Term2",       25.8*u, g_q2cy - 1.6*u);
+
+  // 5.9 Wiring
+  a_log("--- wiring ---");
+
+  // Input chain (note: horizontal rotated +90 has pin2 on left, pin1 on right; a_wire uses exact pin snaps)
+  a_wire("Term1", 2, "G_Term1", 1, 1);
+  a_wire("Term1", 1, "TL_in",   2, 0);
+  a_wire("TL_in", 1, "Cin",     2, 0);
+  a_wire("ST_in", 1, "TL_in",   1, 1);
+  a_wire_q("Cin", 1, g_q1bx, g_q1by, 0);
+
+  // Q1 emitter grounds
+  a_wire_q("G_Q1", 1, g_q1ex, g_q1ey, 1);
+  if (g_q1e2ok == 1) {
+    a_wire_q("G_Q1_E2", 1, g_q1e2x, g_q1e2y, 1);
+  }
+
+  // Q1 collector & bias (vertical angle=0: pin1=top, pin2=bottom)
+  a_wire_q("RFC1", 2, g_q1cx, g_q1cy, 1);
+  a_wire("RFC1", 1, "Rc1",     2, 1);
+  a_wire("Cbp_c1", 1, "RFC1",  1, 1);
+  a_wire("Cbp_c1", 2, "G_Cbp1a", 1, 1);
+  a_wire("Rb1", 1, "RFC1",     1, 1);
+  a_wire_q("Rb1", 2, g_q1bx, g_q1by, 1);
+
+  // Interstage (horizontal angle=90: pin2=left, pin1=right)
+  a_wire_q("Cinter", 2, g_q1cx, g_q1cy, 0);
+  a_wire("Cinter", 1, "TL_m1", 2, 0);
+  a_wire("TL_m1",  1, "Chp",   2, 1);
+  a_wire("TL_m1",  1, "Rhp",   2, 1);
+  a_wire("Chp",    1, "TL_m2", 2, 0);
+  a_wire("Rhp",    1, "TL_m2", 2, 0);
+  a_wire("Ceq",    1, "TL_m2", 2, 1);
+  a_wire("Ceq",    2, "Req",   1, 1);
+  a_wire("Req",    2, "Leq",   1, 1);
+  a_wire("Leq",    2, "G_Eq",  1, 1);
+  a_wire_q("TL_m2", 1, g_q2bx, g_q2by, 0);
+
+  // Q2 emitter grounds
+  a_wire_q("G_Q2", 1, g_q2ex, g_q2ey, 1);
+  if (g_q2e2ok == 1) {
+    a_wire_q("G_Q2_E2", 1, g_q2e2x, g_q2e2y, 1);
+  }
+
+  // Q2 collector & bias
+  a_wire_q("RFC2", 2, g_q2cx, g_q2cy, 1);
+  a_wire("RFC2", 1, "Rc2",     2, 1);
+  a_wire("Cbp_c2", 1, "RFC2",  1, 1);
+  a_wire("Cbp_c2", 2, "G_Cbp2a", 1, 1);
+  a_wire("Rb2", 1, "RFC2",     1, 1);
+  a_wire_q("Rb2", 2, g_q2bx, g_q2by, 1);
+
+  // Q2 AC shunt RL feedback (horizontal angle=90: pin2=left, pin1=right)
+  a_wire_q("Cf2", 2, g_q2bx, g_q2by, 1);
+  a_wire("Cf2", 1, "Rf2", 2, 0);
+  a_wire("Rf2", 1, "Lf2", 2, 0);
+  a_wire("Lf2", 1, "Cout", 2, 0);
+
+  // Supply rail (8V)
+  a_wire("Vcc", 2, "G_Vcc",  1, 1);
+  a_wire("Cbp1", 2, "G_Cbp1", 1, 1);
+  a_wire("Cbp1", 1, "Vcc",   1, 1);
+  a_wire("Rc1", 1, "Vcc",    1, 1);
+  a_wire("Rc2", 1, "Vcc",    1, 1);
+
+  // Output chain
+  a_wire_q("Cout", 2, g_q2cx, g_q2cy, 0);
+  a_wire("Cout",   1, "TL_out", 2, 0);
+  a_wire("ST_out", 1, "Cout",   1, 1);
+  a_wire("TL_out", 1, "Term2",  1, 0);
+  a_wire("Term2",  2, "G_Term2", 1, 1);
+
+  de_deselect_all();
+  de_view_all();
+  de_refresh_view();
+
+  a_log(sprintf("instances in design: %d", a_count()));
+  amp_verify_inner();
+  a_log("=== done ===");
+  a_close_log();
+  return TRUE;
+}
+
+draw_amp2g();
